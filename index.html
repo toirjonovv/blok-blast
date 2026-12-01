@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#070b19" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Block Blast — Cosmic Edition</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #060914;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: 520px;
+      max-height: 920px;
+      box-shadow: 0 0 60px rgba(0, 210, 255, 0.15);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <script>
+    // Service Worker ro'yxatdan o'tkazish (PWA & Oflayn rejim uchun)
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // --- MAVZULAR ---
+    const THEMES = [
+      {
+        name: 'Avengers Cosmic',
+        bgTop: '#070b1a',
+        bgBot: '#111936',
+        accent: '#00e5ff',
+        gold: '#ffd54f',
+        boardBg: 'rgba(13, 20, 44, 0.85)',
+        boardBorder: 'rgba(0, 229, 255, 0.45)',
+        slotBg: 'rgba(255, 255, 255, 0.045)',
+        colors: [
+          { main: '#00e676', light: '#69f0ae', dark: '#00a152' }, // Yashil
+          { main: '#00b0ff', light: '#80d8ff', dark: '#0081cb' }, // Moviy
+          { main: '#ffea00', light: '#ffff8d', dark: '#c7b800' }, // Oltin
+          { main: '#ff3d00', light: '#ff9e80', dark: '#dd2c00' }, // Olovrang
+          { main: '#d500f9', light: '#ea80fc', dark: '#aa00ff' }, // Binafsha
+          { main: '#1de9b6', light: '#a7ffeb', dark: '#00bfa5' }  // Firuza
+        ]
+      },
+      {
+        name: 'Royal Gold',
+        bgTop: '#160d05',
+        bgBot: '#2b190a',
+        accent: '#ffca28',
+        gold: '#fff176',
+        boardBg: 'rgba(30, 18, 8, 0.88)',
+        boardBorder: 'rgba(255, 202, 40, 0.5)',
+        slotBg: 'rgba(255, 220, 130, 0.05)',
+        colors: [
+          { main: '#ffb300', light: '#ffe57f', dark: '#c68400' },
+          { main: '#ff7043', light: '#ffab91', dark: '#c63f17' },
+          { main: '#26a69a', light: '#80cbc4', dark: '#00766c' },
+          { main: '#ec407a', light: '#f48fb1', dark: '#b4004e' },
+          { main: '#7e57c2', light: '#b39ddb', dark: '#4d2c91' },
+          { main: '#66bb6a', light: '#a5d6a7', dark: '#338a3e' }
+        ]
+      },
+      {
+        name: 'Cyber Emerald',
+        bgTop: '#041410',
+        bgBot: '#092921',
+        accent: '#00ffa3',
+        gold: '#ffd54f',
+        boardBg: 'rgba(7, 28, 23, 0.88)',
+        boardBorder: 'rgba(0, 255, 163, 0.45)',
+        slotBg: 'rgba(0, 255, 163, 0.045)',
+        colors: [
+          { main: '#00e676', light: '#b9f6ca', dark: '#009624' },
+          { main: '#00e5ff', light: '#84ffff', dark: '#00b2cc' },
+          { main: '#ffab00', light: '#ffe57f', dark: '#c67c00' },
+          { main: '#ff1744', light: '#ff8a80', dark: '#c4001d' },
+          { main: '#651fff', light: '#b388ff', dark: '#0100ca' },
+          { main: '#c6ff00', light: '#f4ff81', dark: '#90cc00' }
+        ]
+      }
+    ];
+
+    // --- SHAKLLAR ---
+    const SHAPES = [
+      [[1]],
+      [[1, 1]],
+      [[1], [1]],
+      [[1, 1, 1]],
+      [[1], [1], [1]],
+      [[1, 1], [1, 1]],
+      [[1, 1, 1], [1, 1, 1], [1, 1, 1]],
+      [[1, 0], [1, 0], [1, 1]],
+      [[0, 1], [0, 1], [1, 1]],
+      [[1, 1, 1], [0, 1, 0]],
+      [[1, 1, 0], [0, 1, 1]],
+      [[0, 1, 1], [1, 1, 0]],
+      [[1, 1, 1, 1]],
+      [[1], [1], [1], [1]],
+      [[1, 1], [1, 0]],
+      [[1, 1], [0, 1]]
+    ];
+
+    // --- WEB AUDIO SINTEZATOR ---
+    let audioCtx = null;
+    let muted = JSON.parse(localStorage.getItem('bb_muted') || 'false');
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function playSound(type) {
+      if (muted) return;
+      try {
+        initAudio();
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'intro') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(65, now);
+          osc.frequency.exponentialRampToValueAtTime(195, now + 0.6);
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+          osc.start(now);
+          osc.stop(now + 1.1);
+        } else if (type === 'pick') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(420, now);
+          osc.frequency.exponentialRampToValueAtTime(640, now + 0.08);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+          osc.start(now);
+          osc.stop(now + 0.08);
+        } else if (type === 'place') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(280, now);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.11);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.start(now);
+          osc.stop(now + 0.11);
+        } else if (type === 'clear') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(980, now + 0.25);
+          gain.gain.setValueAtTime(0.2, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+          osc.start(now);
+          osc.stop(now + 0.26);
+        } else if (type === 'bomb') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(140, now);
+          osc.frequency.exponentialRampToValueAtTime(36, now + 0.45);
+          gain.gain.setValueAtTime(0.3, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+          osc.start(now);
+          osc.stop(now + 0.45);
+        }
+      } catch (e) {}
+    }
+
+    // --- O'YIN HOLATI ---
+    const GRID_SIZE = 8;
+    let grid = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null));
+    let score = 0;
+    let displayScore = 0;
+    let bestScore = Number(localStorage.getItem('bb_bestScore') || 0);
+    let themeIdx = Number(localStorage.getItem('bb_themeIdx') || 0);
+    let streak = 0;
+    let feverActive = false;
+
+    let powerUps = { hammer: 2, shuffle: 2 };
+    let hammerMode = false;
+
+    let missions = [
+      { id: 1, text: "500 ball yig'ish", target: 500, progress: 0, done: false },
+      { id: 2, text: "6 ta qator tozalash", target: 6, progress: 0, done: false },
+      { id: 3, text: "2 ta bomba portlatish", target: 2, progress: 0, done: false }
+    ];
+
+    let tray = [null, null, null];
+    let dragging = null;
+    let pointerPos = { x: 0, y: 0 };
+
+    let gameState = 'INTRO'; // 'INTRO' | 'PLAYING' | 'GAMEOVER'
+    let introTimer = 0;
+    let shakeTime = 0;
+    let particles = [];
+    let shockwaves = [];
+    let floatingTexts = [];
+    let stars = Array.from({ length: 48 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: Math.random() * 1.8 + 0.4,
+      speed: Math.random() * 0.0004 + 0.0001,
+      phase: Math.random() * Math.PI * 2
+    }));
+
+    // --- O'LCHAMLAR ---
+    let W = 420, H = 820, DPR = 1;
+    let boardRect = { x: 0, y: 0, size: 0, cell: 0 };
+    let uiButtons = {};
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = rect.width;
+      H = rect.height;
+      canvas.width = W * DPR;
+      canvas.height = H * DPR;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+      const boardSize = Math.min(W - 28, H * 0.47);
+      boardRect = {
+        x: (W - boardSize) / 2,
+        y: Math.max(158, H * 0.21),
+        size: boardSize,
+        cell: boardSize / GRID_SIZE
+      };
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- SHAKLLAR YARATISH ---
+    function createRandomPiece() {
+      const matrix = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+      const colorId = Math.floor(Math.random() * THEMES[themeIdx].colors.length);
+      const hasBomb = Math.random() < 0.28;
+      let bombAssigned = false;
+
+      const cells = matrix.map(row =>
+        row.map(val => {
+          if (!val) return null;
+          let isBomb = false;
+          if (hasBomb && !bombAssigned && Math.random() < 0.45) {
+            isBomb = true;
+            bombAssigned = true;
+          }
+          return { colorId, isBomb };
+        })
+      );
+      if (hasBomb && !bombAssigned) {
+        for (let r = 0; r < cells.length; r++) {
+          for (let c = 0; c < cells[r].length; c++) {
+            if (cells[r][c]) {
+              cells[r][c].isBomb = true;
+              bombAssigned = true;
+              break;
+            }
+          }
+          if (bombAssigned) break;
+        }
+      }
+      return {
+        cells,
+        rows: matrix.length,
+        cols: matrix[0].length,
+        scale: 0
+      };
+    }
+
+    function refillTray() {
+      for (let i = 0; i < 3; i++) {
+        tray[i] = createRandomPiece();
+      }
+    }
+
+    function resetGame() {
+      grid = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null));
+      score = 0;
+      displayScore = 0;
+      streak = 0;
+      feverActive = false;
+      powerUps = { hammer: 2, shuffle: 2 };
+      hammerMode = false;
+      missions.forEach(m => { m.progress = 0; m.done = false; });
+      refillTray();
+      gameState = 'PLAYING';
+    }
+
+    refillTray();
+
+    // --- EFFEKT YARATISH ---
+    function spawnParticles(x, y, color, count = 18) {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = Math.random() * 5 + 1.5;
+        particles.push({
+          x, y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1,
+          size: Math.random() * 5 + 2.5,
+          color,
+          life: 1
+        });
+      }
+    }
+
+    function addFloatingText(x, y, text, color = '#ffd54f') {
+      floatingTexts.push({ x, y, text, color, life: 1 });
+    }
+
+    function updateMission(id, amount) {
+      const m = missions.find(item => item.id === id);
+      if (!m || m.done) return;
+      m.progress = Math.min(m.target, m.progress + amount);
+      if (m.progress >= m.target) {
+        m.done = true;
+        score += 150;
+        powerUps.hammer++;
+        addFloatingText(W / 2, boardRect.y - 12, "MAQSAD BAJARILDI! +150 & +1 🔨", "#00ffa3");
+        playSound('clear');
+      }
+    }
+
+    // --- YALTIRASHLI TO'RTBURCHAK 3D BLOK CHIZISH ---
+    function drawGlossySquareBlock(x, y, size, colorObj, options = {}, time = 0) {
+      const pad = 1.5;
+      const bx = x + pad;
+      const by = y + pad;
+      const bs = size - pad * 2;
+      const bev = Math.max(4, bs * 0.14);
+
+      ctx.save();
+      if (options.alpha !== undefined) ctx.globalAlpha = options.alpha;
+
+      // Asosiy to'rtburchak tana
+      ctx.fillStyle = colorObj.main;
+      ctx.fillRect(bx, by, bs, bs);
+
+      // Yuqori va chap yorug' 3D qirra (Bevel)
+      ctx.fillStyle = colorObj.light;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + bs, by);
+      ctx.lineTo(bx + bs - bev, by + bev);
+      ctx.lineTo(bx + bev, by + bev);
+      ctx.lineTo(bx + bev, by + bs - bev);
+      ctx.lineTo(bx, by + bs);
+      ctx.closePath();
+      ctx.fill();
+
+      // Pastki va o'ng chuqur 3D qirra (Shadow Bevel)
+      ctx.fillStyle = colorObj.dark;
+      ctx.beginPath();
+      ctx.moveTo(bx + bs, by);
+      ctx.lineTo(bx + bs, by + bs);
+      ctx.lineTo(bx, by + bs);
+      ctx.lineTo(bx + bev, by + bs - bev);
+      ctx.lineTo(bx + bs - bev, by + bs - bev);
+      ctx.lineTo(bx + bs - bev, by + bev);
+      ctx.closePath();
+      ctx.fill();
+
+      // Oynadek shisha yaltirashi (Glossy top gradient)
+      const gloss = ctx.createLinearGradient(bx, by, bx, by + bs * 0.65);
+      gloss.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+      gloss.addColorStop(0.5, 'rgba(255, 255, 255, 0.14)');
+      gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = gloss;
+      ctx.fillRect(bx + bev * 0.5, by + bev * 0.5, bs - bev, bs * 0.55);
+
+      // Davriy yaraqlash nuri (Shimmer sweep)
+      const sweep = ((time * 0.9 + (x + y) * 0.004) % 3.2);
+      if (sweep < 1) {
+        const sx = bx + sweep * bs;
+        const grad = ctx.createLinearGradient(sx - 12, by, sx + 12, by + bs);
+        grad.addColorStop(0, 'rgba(255,255,255,0)');
+        grad.addColorStop(0.5, 'rgba(255,255,255,0.65)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(bx, by, bs, bs);
+      }
+
+      // Tashqi yorqin kontur
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, bs - 1, bs - 1);
+
+      // Muz qobig'i (❄️)
+      if (options.iceLayers > 0) {
+        ctx.fillStyle = 'rgba(180, 245, 255, 0.45)';
+        ctx.fillRect(bx, by, bs, bs);
+        ctx.strokeStyle = '#e0f7fa';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 2, by + 2, bs - 4, bs - 4);
+        ctx.font = `${Math.floor(bs * 0.48)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('❄️', bx + bs / 2, by + bs / 2);
+      }
+
+      // Bomba belgisi (💣)
+      if (options.isBomb) {
+        const pulse = 1 + Math.sin(time * 8) * 0.12;
+        ctx.save();
+        ctx.translate(bx + bs / 2, by + bs / 2);
+        ctx.scale(pulse, pulse);
+        ctx.font = `${Math.floor(bs * 0.56)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('💣', 0, 1);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    // --- JOYLASHTIRISH VA QATOR TOZALASH MANTIQI ---
+    function canPlacePiece(piece, startRow, startCol) {
+      for (let r = 0; r < piece.rows; r++) {
+        for (let c = 0; c < piece.cols; c++) {
+          if (!piece.cells[r][c]) continue;
+          const gr = startRow + r;
+          const gc = startCol + c;
+          if (gr < 0 || gr >= GRID_SIZE || gc < 0 || gc >= GRID_SIZE) return false;
+          if (grid[gr][gc] !== null) return false;
+        }
+      }
+      return true;
+    }
+
+    function canAnyPieceFit() {
+      for (const piece of tray) {
+        if (!piece) continue;
+        for (let r = 0; r < GRID_SIZE; r++) {
+          for (let c = 0; c < GRID_SIZE; c++) {
+            if (canPlacePiece(piece, r, c)) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function detonateBombAt(br, bc, theme) {
+      playSound('bomb');
+      shakeTime = 0.35;
+      updateMission(3, 1);
+      const cx = boardRect.x + (bc + 0.5) * boardRect.cell;
+      const cy = boardRect.y + (br + 0.5) * boardRect.cell;
+      shockwaves.push({ x: cx, y: cy, r: 8, maxR: boardRect.cell * 3.2, life: 1 });
+      spawnParticles(cx, cy, '#ff6d00', 28);
+
+      for (let r = br - 1; r <= br + 1; r++) {
+        for (let c = bc - 1; c <= bc + 1; c++) {
+          if (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE && grid[r][c]) {
+            const colObj = theme.colors[grid[r][c].colorId % theme.colors.length];
+            spawnParticles(
+              boardRect.x + (c + 0.5) * boardRect.cell,
+              boardRect.y + (r + 0.5) * boardRect.cell,
+              colObj.main,
+              10
+            );
+            grid[r][c] = null;
+            score += feverActive ? 20 : 10;
+          }
+        }
+      }
+    }
+
+    function placePiece(pieceIdx, startRow, startCol) {
+      const piece = tray[pieceIdx];
+      const theme = THEMES[themeIdx];
+      let placedCount = 0;
+
+      for (let r = 0; r < piece.rows; r++) {
+        for (let c = 0; c < piece.cols; c++) {
+          const cell = piece.cells[r][c];
+          if (!cell) continue;
+          const gr = startRow + r;
+          const gc = startCol + c;
+          // 12% ehtimol bilan muz-blok tushishi
+          const iceLayers = !cell.isBomb && Math.random() < 0.12 ? 1 : 0;
+          grid[gr][gc] = {
+            colorId: cell.colorId,
+            isBomb: cell.isBomb,
+            iceLayers
+          };
+          placedCount++;
+        }
+      }
+
+      playSound('place');
+      score += placedCount * (feverActive ? 20 : 10);
+      tray[pieceIdx] = null;
+
+      // To'lgan qator va ustunlarni tekshirish
+      const fullRows = [];
+      const fullCols = [];
+      for (let r = 0; r < GRID_SIZE; r++) {
+        if (grid[r].every(cell => cell !== null)) fullRows.push(r);
+      }
+      for (let c = 0; c < GRID_SIZE; c++) {
+        let full = true;
+        for (let r = 0; r < GRID_SIZE; r++) {
+          if (grid[r][c] === null) { full = false; break; }
+        }
+        if (full) fullCols.push(c);
+      }
+
+      const totalLines = fullRows.length + fullCols.length;
+      if (totalLines > 0) {
+        streak++;
+        if (streak >= 3) feverActive = true;
+
+        const bombsToTrigger = [];
+        const toClear = new Set();
+
+        fullRows.forEach(r => {
+          for (let c = 0; c < GRID_SIZE; c++) toClear.add(`${r},${c}`);
+        });
+        fullCols.forEach(c => {
+          for (let r = 0; r < GRID_SIZE; r++) toClear.add(`${r},${c}`);
+        });
+
+        toClear.forEach(key => {
+          const [r, c] = key.split(',').map(Number);
+          const cell = grid[r][c];
+          if (!cell) return;
+          if (cell.isBomb) bombsToTrigger.push({ r, c });
+          if (cell.iceLayers > 0) {
+            cell.iceLayers--;
+            addFloatingText(
+              boardRect.x + (c + 0.5) * boardRect.cell,
+              boardRect.y + (r + 0.5) * boardRect.cell,
+              "MUZ SINDI!",
+              "#80d8ff"
+            );
+          } else {
+            const colObj = theme.colors[cell.colorId % theme.colors.length];
+            spawnParticles(
+              boardRect.x + (c + 0.5) * boardRect.cell,
+              boardRect.y + (r + 0.5) * boardRect.cell,
+              colObj.main,
+              14
+            );
+            grid[r][c] = null;
+          }
+        });
+
+        bombsToTrigger.forEach(b => detonateBombAt(b.r, b.c, theme));
+
+        const mult = (feverActive ? 2 : 1) * totalLines;
+        const linePoints = totalLines * 100 * mult;
+        score += linePoints;
+        shakeTime = Math.max(shakeTime, 0.18 * totalLines);
+        playSound('clear');
+        updateMission(2, totalLines);
+
+        const label = feverActive
+          ? `🔥 2x FEVER! +${linePoints}`
+          : totalLines > 1
+          ? `COMBO x${totalLines}! +${linePoints}`
+          : `+${linePoints}`;
+        addFloatingText(W / 2, boardRect.y + boardRect.size / 2, label, theme.gold);
+      } else {
+        streak = 0;
+        feverActive = false;
+      }
+
+      updateMission(1, score - missions[0].progress);
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('bb_bestScore', String(bestScore));
+      }
+
+      if (tray.every(p => p === null)) {
+        refillTray();
+      }
+
+      if (!canAnyPieceFit() && powerUps.hammer === 0 && powerUps.shuffle === 0) {
+        gameState = 'GAMEOVER';
+      }
+    }
+
+    // --- AVENGERS USLUBIDAGI KINO KIRISH SAHNASI ---
+    function drawIntro(time) {
+      const theme = THEMES[themeIdx];
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, '#04060f');
+      grad.addColorStop(0.5, '#0b132b');
+      grad.addColorStop(1, '#050814');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Markazga intiluvchi yorug'lik nurlari
+      const cx = W / 2;
+      const cy = H * 0.43;
+      const slamProgress = Math.min(1, introTimer / 0.55);
+      const scale = slamProgress < 1 ? 2.8 - slamProgress * 1.8 : 1 + Math.sin(time * 3) * 0.02;
+
+      ctx.save();
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2 + time * 0.35;
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(0, 229, 255, 0.18)' : 'rgba(255, 213, 79, 0.16)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * 35, cy + Math.sin(ang) * 35);
+        ctx.lineTo(cx + Math.cos(ang) * 360, cy + Math.sin(ang) * 360);
+        ctx.stroke();
+      }
+
+      // Zarba to'lqini halqasi
+      if (introTimer > 0.45 && introTimer < 1.8) {
+        const r = (introTimer - 0.45) * 320;
+        ctx.strokeStyle = `rgba(255, 213, 79, ${Math.max(0, 1 - (introTimer - 0.45))})`;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 3D Metall BLOCK BLAST logotipi
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.shadowColor = '#00e5ff';
+      ctx.shadowBlur = 28;
+      ctx.font = '900 48px "Segoe UI", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('BLOCK', 0, -28);
+
+      ctx.shadowColor = '#ffab00';
+      ctx.fillStyle = theme.gold;
+      ctx.fillText('BLAST', 0, 26);
+
+      ctx.shadowBlur = 0;
+      ctx.font = '600 13px "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillText('COSMIC EDITION', 0, 68);
+      ctx.restore();
+
+      // Boshlash tugmasi
+      const btnW = 230, btnH = 54;
+      const btnX = (W - btnW) / 2;
+      const btnY = H * 0.68;
+      uiButtons.startBtn = { x: btnX, y: btnY, w: btnW, h: btnH };
+
+      const btnGrad = ctx.createLinearGradient(btnX, btnY, btnX + btnW, btnY + btnH);
+      btnGrad.addColorStop(0, '#00e5ff');
+      btnGrad.addColorStop(1, '#2979ff');
+      ctx.fillStyle = btnGrad;
+      ctx.beginPath();
+      ctx.roundRect(btnX, btnY, btnW, btnH, 27);
+      ctx.fill();
+
+      ctx.fillStyle = '#040814';
+      ctx.font = '800 17px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText("▶  O'YINNI BOSHLASH", W / 2, btnY + btnH / 2);
+    }
+
+    // --- ASOSIY CHIZISH TSIKLI ---
+    let lastTime = performance.now();
+
+    function draw(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const time = now / 1000;
+
+      if (gameState === 'INTRO') {
+        if (introTimer === 0) playSound('intro');
+        introTimer += dt;
+        drawIntro(time);
+        requestAnimationFrame(draw);
+        return;
+      }
+
+      const theme = THEMES[themeIdx];
+      displayScore += (score - displayScore) * Math.min(1, dt * 12);
+
+      ctx.save();
+      if (shakeTime > 0) {
+        shakeTime -= dt;
+        ctx.translate((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9);
+      }
+
+      // Fon
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, theme.bgTop);
+      bg.addColorStop(1, theme.bgBot);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Yulduzlar
+      stars.forEach(s => {
+        s.y -= s.speed;
+        if (s.y < 0) s.y = 1;
+        const alpha = 0.35 + Math.sin(time * 2 + s.phase) * 0.3;
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Yuqori HUD (Ball & Rekord)
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.beginPath();
+      ctx.roundRect(14, 14, (W - 38) / 2, 58, 14);
+      ctx.roundRect(W / 2 + 5, 14, (W - 38) / 2, 58, 14);
+      ctx.fill();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.font = '600 12px sans-serif';
+      ctx.fillText(feverActive ? '🔥 2x FEVER BALL' : 'BALL', 26, 33);
+      ctx.fillStyle = feverActive ? '#ffd54f' : '#ffffff';
+      ctx.font = '800 22px sans-serif';
+      ctx.fillText(Math.round(displayScore), 26, 58);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.font = '600 12px sans-serif';
+      ctx.fillText('👑 REKORD', W / 2 + 17, 33);
+      ctx.fillStyle = theme.gold;
+      ctx.font = '800 22px sans-serif';
+      ctx.fillText(bestScore, W / 2 + 17, 58);
+
+      // Boshqaruv tugmalari (Mavzu, Ovoz, Qayta)
+      const pillY = 80, pillH = 30;
+      const btnW = (W - 44) / 3;
+      uiButtons.themeBtn = { x: 14, y: pillY, w: btnW, h: pillH };
+      uiButtons.muteBtn = { x: 22 + btnW, y: pillY, w: btnW, h: pillH };
+      uiButtons.restartBtn = { x: 30 + btnW * 2, y: pillY, w: btnW, h: pillH };
+
+      [
+        { rect: uiButtons.themeBtn, label: '🎨 Mavzu' },
+        { rect: uiButtons.muteBtn, label: muted ? '🔇 Ovoz' : '🔊 Ovoz' },
+        { rect: uiButtons.restartBtn, label: '↻ Qayta' }
+      ].forEach(b => {
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.beginPath();
+        ctx.roundRect(b.rect.x, b.rect.y, b.rect.w, b.rect.h, 10);
+        ctx.fill();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '600 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.label, b.rect.x + b.rect.w / 2, b.rect.y + 19);
+      });
+
+      // Kundalik maqsadlar paneli
+      const mY = 118;
+      const mW = (W - 44) / 3;
+      missions.forEach((m, idx) => {
+        const mx = 14 + idx * (mW + 8);
+        ctx.fillStyle = m.done ? 'rgba(0, 230, 118, 0.16)' : 'rgba(255, 255, 255, 0.05)';
+        ctx.beginPath();
+        ctx.roundRect(mx, mY, mW, 32, 8);
+        ctx.fill();
+        ctx.fillStyle = m.done ? '#69f0ae' : 'rgba(255,255,255,0.85)';
+        ctx.font = '600 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(m.done ? '✓ Bajarildi' : `${m.text}`, mx + mW / 2, mY + 13);
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.fillText(`${m.progress}/${m.target}`, mx + mW / 2, mY + 26);
+      });
+
+      // 8x8 O'yin Maydoni
+      ctx.fillStyle = theme.boardBg;
+      ctx.strokeStyle = feverActive ? '#ffd54f' : theme.boardBorder;
+      ctx.lineWidth = feverActive ? 3 : 2;
+      ctx.beginPath();
+      ctx.roundRect(boardRect.x - 6, boardRect.y - 6, boardRect.size + 12, boardRect.size + 12, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      for (let r = 0; r < GRID_SIZE; r++) {
+        for (let c = 0; c < GRID_SIZE; c++) {
+          const cx = boardRect.x + c * boardRect.cell;
+          const cy = boardRect.y + r * boardRect.cell;
+          ctx.fillStyle = theme.slotBg;
+          ctx.fillRect(cx + 2, cy + 2, boardRect.cell - 4, boardRect.cell - 4);
+
+          const cell = grid[r][c];
+          if (cell) {
+            const colObj = theme.colors[cell.colorId % theme.colors.length];
+            drawGlossySquareBlock(cx, cy, boardRect.cell, colObj, cell, time);
+          }
+        }
+      }
+
+      // Dragging Ghost Preview
+      if (dragging !== null && tray[dragging]) {
+        const piece = tray[dragging];
+        const liftY = 65;
+        const targetCol = Math.round((pointerPos.x - (piece.cols * boardRect.cell) / 2 - boardRect.x) / boardRect.cell);
+        const targetRow = Math.round((pointerPos.y - liftY - (piece.rows * boardRect.cell) / 2 - boardRect.y) / boardRect.cell);
+
+        if (canPlacePiece(piece, targetRow, targetCol)) {
+          for (let r = 0; r < piece.rows; r++) {
+            for (let c = 0; c < piece.cols; c++) {
+              const cell = piece.cells[r][c];
+              if (!cell) continue;
+              const colObj = theme.colors[cell.colorId % theme.colors.length];
+              drawGlossySquareBlock(
+                boardRect.x + (targetCol + c) * boardRect.cell,
+                boardRect.y + (targetRow + r) * boardRect.cell,
+                boardRect.cell,
+                colObj,
+                { alpha: 0.38, isBomb: cell.isBomb },
+                time
+              );
+            }
+          }
+        }
+      }
+
+      // Pastki 3 ta shakl paneli
+      const trayY = boardRect.y + boardRect.size + 26;
+      const slotW = W / 3;
+      tray.forEach((piece, idx) => {
+        if (!piece) return;
+        piece.scale += (1 - piece.scale) * Math.min(1, dt * 14);
+        const isDragged = dragging === idx;
+        const cellSize = isDragged ? boardRect.cell : Math.min(26, boardRect.cell * 0.62) * piece.scale;
+        const pw = piece.cols * cellSize;
+        const ph = piece.rows * cellSize;
+
+        const baseX = isDragged ? pointerPos.x - pw / 2 : slotW * (idx + 0.5) - pw / 2;
+        const baseY = isDragged ? pointerPos.y - 65 - ph / 2 : trayY + 38 - ph / 2;
+
+        for (let r = 0; r < piece.rows; r++) {
+          for (let c = 0; c < piece.cols; c++) {
+            const cell = piece.cells[r][c];
+            if (!cell) continue;
+            const colObj = theme.colors[cell.colorId % theme.colors.length];
+            drawGlossySquareBlock(baseX + c * cellSize, baseY + r * cellSize, cellSize, colObj, cell, time);
+          }
+        }
+      });
+
+      // Super-kuchlar (Bolg'a & Almashtirish)
+      const pY = H - 56;
+      const pW = (W - 38) / 2;
+      uiButtons.hammerBtn = { x: 14, y: pY, w: pW, h: 42 };
+      uiButtons.shuffleBtn = { x: W / 2 + 5, y: pY, w: pW, h: 42 };
+
+      ctx.fillStyle = hammerMode ? 'rgba(255, 171, 0, 0.35)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.strokeStyle = hammerMode ? '#ffd54f' : 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(uiButtons.hammerBtn.x, pY, pW, 42, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🔨 Bolg'a (${powerUps.hammer})`, uiButtons.hammerBtn.x + pW / 2, pY + 25);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.beginPath();
+      ctx.roundRect(uiButtons.shuffleBtn.x, pY, pW, 42, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`🔄 Almashtirish (${powerUps.shuffle})`, uiButtons.shuffleBtn.x + pW / 2, pY + 25);
+
+      // Zarba to'lqinlari va zarrachalar
+      shockwaves = shockwaves.filter(sw => {
+        sw.r += (sw.maxR - sw.r) * dt * 8;
+        sw.life -= dt * 2.2;
+        if (sw.life <= 0) return false;
+        ctx.strokeStyle = `rgba(255, 171, 0, ${sw.life})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+        ctx.stroke();
+        return true;
+      });
+
+      particles = particles.filter(p => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.18;
+        p.life -= dt * 1.9;
+        if (p.life <= 0) return false;
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        ctx.globalAlpha = 1;
+        return true;
+      });
+
+      floatingTexts = floatingTexts.filter(ft => {
+        ft.y -= dt * 42;
+        ft.life -= dt * 1.1;
+        if (ft.life <= 0) return false;
+        ctx.globalAlpha = ft.life;
+        ctx.fillStyle = ft.color;
+        ctx.font = '800 17px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.globalAlpha = 1;
+        return true;
+      });
+
+      // Game Over oynasi
+      if (gameState === 'GAMEOVER') {
+        ctx.fillStyle = 'rgba(4, 7, 18, 0.85)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 32px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText("O'YIN TUGADI!", W / 2, H * 0.42);
+        ctx.fillStyle = theme.gold;
+        ctx.font = '700 20px sans-serif';
+        ctx.fillText(`To'plangan ball: ${score}`, W / 2, H * 0.49);
+
+        const rBtn = { x: W / 2 - 105, y: H * 0.56, w: 210, h: 50 };
+        uiButtons.gameOverRestart = rBtn;
+        ctx.fillStyle = '#00e5ff';
+        ctx.beginPath();
+        ctx.roundRect(rBtn.x, rBtn.y, rBtn.w, rBtn.h, 25);
+        ctx.fill();
+        ctx.fillStyle = '#040814';
+        ctx.font = '800 16px sans-serif';
+        ctx.fillText("↻ QAYTA O'YNASH", W / 2, rBtn.y + 31);
+      }
+
+      ctx.restore();
+      requestAnimationFrame(draw);
+    }
+
+    // --- POINTER / TOUCH BOSHQARUVI ---
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+
+    function inside(pos, rect) {
+      return rect && pos.x >= rect.x && pos.x <= rect.x + rect.w && pos.y >= rect.y && pos.y <= rect.y + rect.h;
+    }
+
+    canvas.addEventListener('pointerdown', e => {
+      initAudio();
+      const pos = getPos(e);
+      pointerPos = pos;
+
+      if (gameState === 'INTRO') {
+        resetGame();
+        return;
+      }
+
+      if (gameState === 'GAMEOVER') {
+        if (inside(pos, uiButtons.gameOverRestart)) resetGame();
+        return;
+      }
+
+      if (inside(pos, uiButtons.themeBtn)) {
+        themeIdx = (themeIdx + 1) % THEMES.length;
+        localStorage.setItem('bb_themeIdx', String(themeIdx));
+        return;
+      }
+      if (inside(pos, uiButtons.muteBtn)) {
+        muted = !muted;
+        localStorage.setItem('bb_muted', String(muted));
+        return;
+      }
+      if (inside(pos, uiButtons.restartBtn)) {
+        resetGame();
+        return;
+      }
+
+      if (inside(pos, uiButtons.hammerBtn) && powerUps.hammer > 0) {
+        hammerMode = !hammerMode;
+        return;
+      }
+
+      if (inside(pos, uiButtons.shuffleBtn) && powerUps.shuffle > 0) {
+        powerUps.shuffle--;
+        hammerMode = false;
+        refillTray();
+        playSound('pick');
+        return;
+      }
+
+      // Bolg'a rejimida maydondagi katakni sindirish
+      if (hammerMode) {
+        const c = Math.floor((pos.x - boardRect.x) / boardRect.cell);
+        const r = Math.floor((pos.y - boardRect.y) / boardRect.cell);
+        if (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE && grid[r][c]) {
+          const cell = grid[r][c];
+          if (cell.isBomb) {
+            detonateBombAt(r, c, THEMES[themeIdx]);
+          } else {
+            spawnParticles(
+              boardRect.x + (c + 0.5) * boardRect.cell,
+              boardRect.y + (r + 0.5) * boardRect.cell,
+              '#ffd54f',
+              18
+            );
+            grid[r][c] = null;
+            playSound('clear');
+          }
+          powerUps.hammer--;
+          hammerMode = false;
+        }
+        return;
+      }
+
+      // Pastki traydan shakl olish
+      const trayY = boardRect.y + boardRect.size + 10;
+      if (pos.y >= trayY && pos.y <= H - 64) {
+        const idx = Math.floor(pos.x / (W / 3));
+        if (idx >= 0 && idx < 3 && tray[idx]) {
+          dragging = idx;
+          playSound('pick');
+        }
+      }
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      pointerPos = getPos(e);
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (dragging === null) return;
+      const piece = tray[dragging];
+      const liftY = 65;
+      const targetCol = Math.round((pointerPos.x - (piece.cols * boardRect.cell) / 2 - boardRect.x) / boardRect.cell);
+      const targetRow = Math.round((pointerPos.y - liftY - (piece.rows * boardRect.cell) / 2 - boardRect.y) / boardRect.cell);
+
+      if (canPlacePiece(piece, targetRow, targetCol)) {
+        placePiece(dragging, targetRow, targetCol);
+      }
+      dragging = null;
+    });
+
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>

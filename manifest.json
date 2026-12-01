@@ -1,0 +1,18 @@
+{
+  "name": "Block Blast — Cosmic Edition",
+  "short_name": "Block Blast",
+  "description": "3D yaltiroq bloklar, 2x Fever va bomba portlashlariga ega mantiqiy o'yin",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#060914",
+  "theme_color": "#070b19",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
